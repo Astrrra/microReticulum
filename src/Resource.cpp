@@ -1726,6 +1726,7 @@ void Resource::assemble() {
 
 	TRACE("Resource::assemble: Starting assembly");
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 	// DEBUG: Save individual parts before assembly
 	{
 		std::string parts_dir = "/tmp/cpp_stage0_parts";
@@ -1766,15 +1767,23 @@ void Resource::assemble() {
 			DEBUG("Resource::assemble: Saved parts metadata to /tmp/cpp_parts_metadata.json");
 		}
 	}
+#endif
 
 	// Concatenate all parts (Token-encrypted chunks)
 	Bytes assembled_data;
+	size_t estimated_size = _object->_parts.size() * _object->_sdu;
+	assembled_data.reserve(estimated_size);
 	for (size_t i = 0; i < _object->_parts.size(); i++) {
 		assembled_data += _object->_parts[i];
 	}
 
+	// Free parts memory now that we've concatenated
+	_object->_parts.clear();
+	_object->_parts.shrink_to_fit();
+
 	DEBUGF("Resource::assemble: Assembled %zu bytes from %zu parts", assembled_data.size(), _object->_parts.size());
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 	// DEBUG: Save encrypted data before decryption
 	{
 		std::ofstream f("/tmp/cpp_stage1_encrypted.bin", std::ios::binary);
@@ -1784,6 +1793,7 @@ void Resource::assemble() {
 			DEBUGF("Resource::assemble: Saved %zu encrypted bytes to /tmp/cpp_stage1_encrypted.bin", assembled_data.size());
 		}
 	}
+#endif
 
 	// Decrypt if needed (Resource uses Token encryption via link.encrypt())
 	if (_object->_encrypted) {
@@ -1797,6 +1807,7 @@ void Resource::assemble() {
 		assembled_data = decrypted;
 		DEBUGF("Resource::assemble: Decrypted to %zu bytes", assembled_data.size());
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 		// DEBUG: Save decrypted data (with random_hash)
 		{
 			std::ofstream f("/tmp/cpp_stage2_decrypted.bin", std::ios::binary);
@@ -1806,6 +1817,7 @@ void Resource::assemble() {
 				DEBUGF("Resource::assemble: Saved %zu decrypted bytes to /tmp/cpp_stage2_decrypted.bin", assembled_data.size());
 			}
 		}
+#endif
 	}
 
 	// Strip off the random_hash prefix (4 bytes)
@@ -1821,6 +1833,7 @@ void Resource::assemble() {
 	assembled_data = assembled_data.mid(Type::Resource::RANDOM_HASH_SIZE);
 	DEBUGF("Resource::assemble: After stripping random_hash: %zu bytes", assembled_data.size());
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 	// DEBUG: Save data after stripping random_hash (before decompression)
 	{
 		std::ofstream f("/tmp/cpp_stage3_stripped.bin", std::ios::binary);
@@ -1834,6 +1847,7 @@ void Resource::assemble() {
 			DEBUGF("Resource::assemble: Last 20 bytes: %s", last_20_hex.c_str());
 		}
 	}
+#endif
 
 	// Decompress if needed
 	if (_object->_compressed) {
@@ -1847,6 +1861,7 @@ void Resource::assemble() {
 		assembled_data = decompressed;
 		DEBUGF("Resource::assemble: Decompressed to %zu bytes", assembled_data.size());
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 		// DEBUG: Save decompressed data
 		{
 			std::ofstream f("/tmp/cpp_stage4_decompressed.bin", std::ios::binary);
@@ -1860,6 +1875,7 @@ void Resource::assemble() {
 					   decompressed_50_hex.c_str());
 			}
 		}
+#endif
 	}
 
 	// Verify hash
@@ -1882,6 +1898,7 @@ void Resource::assemble() {
 	DEBUGF("Resource::assemble: Assembly complete, data_size=%zu, expected_total_size=%zu",
 		_object->_data.size(), _object->_total_size);
 
+#if !defined(ESP_PLATFORM) && !defined(ARDUINO)
 	// DEBUG: Save final verified data
 	{
 		std::ofstream f("/tmp/cpp_stage5_final.bin", std::ios::binary);
@@ -1910,6 +1927,7 @@ void Resource::assemble() {
 			DEBUG("Resource::assemble: Saved final metadata to /tmp/cpp_final_metadata.json");
 		}
 	}
+#endif
 
 	// Validate data size matches advertised total_size
 	if (_object->_data.size() != _object->_total_size) {

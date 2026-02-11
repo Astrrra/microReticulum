@@ -260,7 +260,7 @@ void Link::handshake() {
 		uint16_t derived_key_length;
 		if (_object->_mode == RNS::Type::Link::MODE_AES128_CBC) derived_key_length = 32;
 		else if (_object->_mode == RNS::Type::Link::MODE_AES256_CBC) derived_key_length = 64;
-		else throw new std::invalid_argument("Invalid link mode "+std::to_string(_object->_mode)+" on "+toString());
+		else throw std::invalid_argument("Invalid link mode "+std::to_string(_object->_mode)+" on "+toString());
 
 		_object->_derived_key = Cryptography::hkdf(
 			derived_key_length,
@@ -741,6 +741,15 @@ void Link::link_closed() {
 	_object->_shared_key.clear();
 	_object->_derived_key.clear();
 
+	// Clear pending requests to break shared_ptr cycle (RequestReceipt <-> Link)
+	for (size_t i = 0; i < _object->_pending_requests_count; i++) {
+		_object->_pending_requests[i] = RequestReceipt(Type::NONE);
+	}
+	_object->_pending_requests_count = 0;
+
+	// Clear stale segment accumulator data
+	_object->_segment_accumulator.check_timeouts(0.0);
+
 	if (_object->_destination) {
 		if (_object->_destination.direction() == Type::Destination::IN) {
 			if (_object->_destination.has_link(*this)) {
@@ -863,6 +872,9 @@ void Link::loop() {
 	for (size_t i = 0; i < outgoing_count && i < _object->_outgoing_resources_count; i++) {
 		_object->_outgoing_resources[i].check_timeout();
 	}
+
+	// Expire stale segment accumulator transfers
+	_object->_segment_accumulator.check_timeouts(600.0);
 }
 
 void Link::handle_request(const Bytes& request_id, const ResourceRequest& resource_request) {
@@ -1989,7 +2001,7 @@ RequestReceipt::RequestReceipt(const Link& link, const PacketReceipt& packet_rec
 		_object->_timeout = timeout;
 	}
 	else {
-		throw new std::invalid_argument("No timeout specified for request receipt");
+		throw std::invalid_argument("No timeout specified for request receipt");
 	}
 
 	_object->_callbacks._response = response_callback;
